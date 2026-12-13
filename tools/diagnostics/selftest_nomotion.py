@@ -22,6 +22,10 @@ CASES = [
     ("hello", "ERR unknown"),
     ("E 9", "ERR args"),
     ("E 1 181", "ERR range shoulder"),             # refused before anything turns on
+    ("D", "OK release-joint"),
+    ("D 6", "ERR args"),
+    ("D 3", "OK"),
+    ("J 3 90", "ERR not_enabled"),
     ("Q 270", "OK scale 270"),
     ("P", "POS 135.00 202.50 135.00 135.00 135.00 135.00 EN 000000"),
     ("E 1 271", "ERR range shoulder 0..270"),

@@ -157,6 +157,7 @@ interrupting a move. All servos start released after power-up or reset.
 |---|---|
 | `E` | switch on all joints at HOME, one at a time (checks HOME against the weight limit). **Don't use with the pen glued: it also switches the gripper on.** |
 | `E i [deg]` | switch on only joint i, at HOME or at `deg` (range-checked). Use this with the pen glued (joints 0-4) |
+| `D` / `D i` | check individual-release support or release only joint i, retaining its last commanded angle |
 | `A b s e tw ti g` | move all 6 joints (degrees). Joints that are off must be given their current angle |
 | `J i deg` | move one joint (must be on) |
 | `V dps` | peak speed of the joint that moves furthest, 1..120 (default 30) |

@@ -30,6 +30,24 @@ async function simulatedController(page: Page) {
   })
 }
 
+test('switches between Drawing and Hand Tracking without a second server', async ({ page }) => {
+  await open(page)
+  await page.getByRole('tab', { name: 'DH Configuration' }).click()
+  await page.getByRole('tab', { name: 'Hand Tracking' }).click()
+  const tracking = page.frameLocator('iframe[title="Hand Tracking controls"]')
+  await expect(page.getByRole('heading', { name: 'Hand Tracking', exact: true })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Robot connection' })).toBeEnabled()
+  await expect(tracking.getByText('Connect using Robot connection in the Arm Station header.')).toBeVisible()
+  await expect(tracking.getByRole('button', { name: 'Open camera' })).toBeEnabled()
+  await expect(tracking.getByRole('button', { name: 'Arrow Control' })).toBeEnabled()
+  await page.getByRole('tab', { name: 'Drawing' }).click()
+  await expect(page.getByRole('heading', { name: 'DH Configuration', exact: true })).toBeVisible()
+  await expect(page.locator('iframe')).toHaveCount(0)
+  await page.getByRole('tab', { name: 'Hand Tracking' }).click()
+  await expect(tracking.getByRole('button', { name: 'Pause' })).toHaveAttribute('aria-pressed', 'true')
+  await expect(tracking.getByRole('button', { name: 'Open camera' })).toBeEnabled()
+})
+
 test('jogs, illuminates the keycap, halts on release and stops on blur', async ({ page }, info) => {
   await open(page)
   await enable(page)

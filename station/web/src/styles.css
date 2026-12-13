@@ -83,6 +83,20 @@ svg { flex: 0 0 auto; }
 .connection-button { gap: 8px; }
 .connection-button > svg { margin-left: 4px; color: var(--muted); }
 .workspace { max-width: 1650px; margin: 0 auto; padding: 25px 27px 10px; }
+.drawing-tabs {
+  display: flex; flex-wrap: wrap; gap: 5px; margin-bottom: 19px;
+}
+.drawing-tabs button {
+  display: inline-flex; align-items: center; gap: 7px; padding: 7px 10px;
+  border: 1px solid transparent; border-radius: 7px; color: var(--muted);
+  font-size: .81rem; font-weight: 560;
+}
+.drawing-tabs button:hover { color: var(--text); background: var(--raised); }
+.drawing-tabs button[data-state="active"] {
+  color: var(--orange); border-color: #6e4936; background: #33251e;
+}
+.tracking-frame { display: block; width: 100%; height: 600px; border: 0; }
+.switch-error { max-width: 1596px; margin: 12px auto; }
 .workspace-heading { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; margin-bottom: 18px; }
 h1 { font-size: clamp(1.6rem, 2.4vw, 2.05rem); font-weight: 675; letter-spacing: -.045em; line-height: 1.16; }
 .workspace-details { color: var(--muted); font-size: .83rem; display: flex; gap: 9px; align-items: center; }

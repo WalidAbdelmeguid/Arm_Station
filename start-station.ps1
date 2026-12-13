@@ -14,7 +14,7 @@ try {
         py -3.12 -m venv venv
         if ($LASTEXITCODE -ne 0) { throw 'Could not create the Python 3.12 environment.' }
     }
-    & $python -c 'import cv2, fastapi, numpy, pydantic, scipy, serial, ultralytics, uvicorn'
+    & $python -c 'import cv2, fastapi, mediapipe, numpy, pydantic, scipy, serial, ultralytics, uvicorn'
     if ($Install -or $LASTEXITCODE -ne 0) {
         & $python -m pip install -r requirements.txt
         if ($LASTEXITCODE -ne 0) { throw 'Could not install the station backend.' }

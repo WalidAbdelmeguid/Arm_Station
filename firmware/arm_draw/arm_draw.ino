@@ -10,6 +10,8 @@
 //   A b s e wr wp g     move all 6 joints (degrees); all joints start and finish together
 //   E i [deg]           enable only joint i (0..5) at HOME, or at deg; the others stay as they are.
 //                       Use this instead of E once the pen is glued: the gripper (5) must stay off.
+//   D                   report individual joint-release support
+//   D i                 release only joint i, keeping its last commanded angle for P and A
 //   A ...               a joint that is off must be given its current angle (see P)
 //   J i deg             move one joint, i = 0..5 (same order as A); that joint must be enabled
 //   V degPerSec         peak speed of the fastest-moving joint (1..120); moves ease in and out
@@ -291,6 +293,19 @@ void handle(char *s) {
       Serial.println("OK");
       return;
     }
+    case 'D': {
+      if (n == 0) { Serial.println("OK release-joint"); return; }
+      if (n != 1 || v[0] != (int)v[0] || v[0] < 0 || v[0] >= N) {
+        Serial.println("ERR args");
+        return;
+      }
+      uint8_t i = (uint8_t)v[0];
+      pwm.setPWM(CH[i], 0, 4096);
+      en[i] = false;
+      Serial.println("OK");
+      return;
+    }
+
     case 'A': {
       if (n != N) { Serial.println("ERR args"); return; }
       if (commandScale != 1) {

@@ -65,6 +65,10 @@ class Station:
         self.commanded = self.q.copy()
         self.mode = "simulation"
         self.device = None
+        self.tracking = None
+        self.baud = None
+        self.gripper_enabled = False
+        self.motion_task = None
         self.simulation_connected = True
         self.enabled = True
         self.port = None
@@ -105,6 +109,28 @@ class Station:
             return self.simulation_connected
         return self.device is not None
 
+    @property
+    def tracking_has_control(self):
+        return bool(self.device and self.tracking and self.tracking.client)
+
+    async def yield_to_tracking(self):
+        if self.motion or self.jog or self.phase == "playing":
+            raise ValueError("Stop or pause drawing motion before opening Hand Tracking.")
+        if self.device:
+            self.enabled = False
+            self.owner = None
+            self.phase = "idle"
+            pending = [task for task in (self.motion_task, self.health) if task is not None]
+            self.motion_task = self.health = None
+            await asyncio.gather(*pending, return_exceptions=True)
+
+    async def update_hardware_pose(self):
+        servos, grip, enabled = await asyncio.to_thread(self.device.status)
+        self.device.gripper = grip
+        self.gripper_enabled = enabled[-1] == "1"
+        self.q = np.asarray(servos)
+        self.commanded = self.q.copy()
+
     def note(self, message, level="info"):
         self.message, self.message_level = message, level
 
@@ -144,9 +170,13 @@ class Station:
         self.phase = "stopped"
         self.dwell_until = 0
         self.paused_dwell = 0
-        if self.device:
+        device = self.device
+        if device:
             try:
-                await asyncio.to_thread(self.device.stop)
+                stopped = self.tracking_has_control and await asyncio.to_thread(self.tracking.stop_motion)
+                if not stopped:
+                    await asyncio.to_thread(device.stop)
+                self.gripper_enabled = False
             except OSError as error:
                 await self.serial_failure(error)
                 return
@@ -154,6 +184,8 @@ class Station:
 
     async def serial_failure(self, error):
         device, self.device = self.device, None
+        self.port = self.baud = None
+        self.gripper_enabled = False
         if self.motion:
             self.motion.cancel.set()
         self.motion = None
@@ -162,6 +194,8 @@ class Station:
         self.jog = None
         self.owner = None
         self.phase = "stopped"
+        if self.tracking and self.tracking.camera:
+            await asyncio.to_thread(self.tracking.detach)
         if device:
             try:
                 await asyncio.to_thread(device.close)
@@ -170,6 +204,8 @@ class Station:
         self.note(f"Serial communication failed. {error}", "error")
 
     def require_motion(self, client):
+        if self.tracking_has_control:
+            raise ValueError("Switch to Drawing to use drawing motion.")
         if not self.connected or not self.enabled:
             raise ValueError("Connect and enable motion first.")
         if self.owner and self.owner != client:
@@ -193,12 +229,19 @@ class Station:
         if physical:
             task = asyncio.create_task(asyncio.to_thread(self.device.move, self.q.copy(), target, duration, cancel))
             task.add_done_callback(lambda result: result.exception() if not result.cancelled() else None)
+            self.motion_task = task
         self.commanded = np.asarray(target)
         self.motion = Motion(self.q.copy(), self.commanded.copy(), self.clock(), duration, cancel, task)
         self.plan_dirty = self.phase not in ("playing", "paused")
 
     async def tick(self):
         now = self.clock()
+        if self.tracking_has_control:
+            error = self.tracking.controller.gripper.connection_error
+            if error and not self.lock.locked():
+                async with self.lock:
+                    await self.serial_failure(error)
+            return
         if self.owner and now - self.client_times.get(self.owner, 0) > WATCHDOG_SECONDS:
             await self.stop("Communication watchdog expired. Motion disabled.")
             return
@@ -250,7 +293,7 @@ class Station:
                     if not self.motion:
                         self.q = np.asarray(servos)
                         self.commanded = self.q.copy()
-                    if enabled[-1] == "1" or (self.enabled and enabled[:5] != "11111"
+                    if (enabled[-1] == "1") != self.gripper_enabled or (self.enabled and enabled[:5] != "11111"
                                               and not self.lock.locked()):
                         await self.stop("Arduino reported an unexpected enable state.")
                 except (OSError, ValueError, TimeoutError) as error:
@@ -301,7 +344,14 @@ class Station:
             baud = int(payload.get("baud", 115200))
             if not port or not 1200 <= baud <= 2_000_000:
                 raise ValueError("Select a serial port and a valid baud rate.")
+            if self.device and (port, baud) == (self.port, self.baud):
+                return
         await self.stop("Connection changed. Motion disabled.")
+        if self.tracking and self.tracking.camera:
+            await asyncio.to_thread(self.tracking.detach)
+        pending = [task for task in (self.motion_task, self.health) if task is not None]
+        await asyncio.gather(*pending, return_exceptions=True)
+        self.motion_task = self.health = None
         self.preview = None
         if self.device:
             old_device, self.device = self.device, None
@@ -312,24 +362,27 @@ class Station:
         self.mode = self.mode if mode == "disconnect" else mode
         self.model = Model(self.model.config, self.project, simulation=self.mode == "simulation")
         self.simulation_connected = mode == "simulation"
-        self.port = None
+        self.port = self.baud = None
         if mode == "simulation":
             self.note("Simulation connected. Enable motion to continue.")
         if mode == "hardware":
             try:
                 self.device = await asyncio.to_thread(ArduinoArm, port, baud)
-                servo, _, _ = await asyncio.to_thread(self.device.status)
+                self.port, self.baud = port, baud
+                await self.update_hardware_pose()
+                if self.tracking_has_control:
+                    await asyncio.to_thread(self.tracking.attach, self.device, self.port)
             except (OSError, ValueError, TimeoutError) as error:
                 await self.serial_failure(error)
-                return
-            self.port, self.q = port, np.asarray(servo)
-            self.commanded = self.q.copy()
+                raise ValueError(self.message) from error
             self.note("Arduino connected. Check the held pose before enabling motion.")
 
     async def do_enable(self, client, payload):
         if not payload.get("enabled"):
             await self.stop("Motion disabled.")
             return
+        if self.tracking_has_control:
+            raise ValueError("Switch to Drawing to enable drawing motion.")
         if not self.connected:
             raise ValueError("Connect before enabling motion.")
         self.model.validate_motion(self.q, self.mode == "hardware")

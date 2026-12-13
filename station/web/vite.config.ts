@@ -11,6 +11,7 @@ export default defineConfig({
     strictPort: true,
     proxy: {
       '/api': backend,
+      '/tracking': backend,
       '/ws': { target: backend, ws: true },
     },
   },

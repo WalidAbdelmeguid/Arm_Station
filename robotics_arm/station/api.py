@@ -14,6 +14,7 @@ from serial.tools import list_ports
 from robotics_arm.paths import REPO_ROOT
 
 from .session import Station
+from .tracking.routes import ROUTER as TRACKING_ROUTER, TrackingSession
 from .urdf import make_urdf
 from .vision import DRAWING_CONFIGURATION, MAX_FRAME_BYTES
 
@@ -27,6 +28,8 @@ def create_app(directory=None):
         data = directory or os.environ.get("STATION_DATA")
         station = Station(default_configuration=DRAWING_CONFIGURATION) if data is None else Station(data)
         app.state.station = station
+        tracking = app.state.tracking = TrackingSession(station.directory)
+        station.tracking = tracking
 
         async def advance():
             while True:
@@ -38,11 +41,14 @@ def create_app(directory=None):
                 await asyncio.sleep(0.04)
 
         task = asyncio.create_task(advance())
+        watchdog = asyncio.create_task(tracking.watchdog(station))
         try:
             yield
         finally:
             task.cancel()
-            await asyncio.gather(task, return_exceptions=True)
+            watchdog.cancel()
+            await asyncio.gather(task, watchdog, return_exceptions=True)
+            await asyncio.to_thread(tracking.shutdown)
             if station.device:
                 try:
                     await asyncio.to_thread(station.device.close)
@@ -50,6 +56,7 @@ def create_app(directory=None):
                     pass
 
     app = FastAPI(title="Arm Station", lifespan=lifespan)
+    app.include_router(TRACKING_ROUTER)
 
     @app.get("/api/state")
     async def get_state():
@@ -121,7 +128,16 @@ def create_app(directory=None):
             try:
                 if not isinstance(action, str):
                     raise ValueError("A command needs a valid action.")
-                await station.dispatch(client, action, payload)
+                if action == "connection":
+                    change = asyncio.create_task(station.dispatch(client, action, payload))
+                    try:
+                        await asyncio.shield(change)
+                    except asyncio.CancelledError:
+                        # Opening a serial port in a worker thread cannot be cancelled.
+                        await asyncio.gather(change, return_exceptions=True)
+                        raise
+                else:
+                    await station.dispatch(client, action, payload)
             except (OSError, ValueError, TypeError, KeyError, IndexError) as error:
                 await send({"type": "error", "seq": seq, "message": str(error)})
             else:
