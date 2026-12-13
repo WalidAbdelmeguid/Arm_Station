@@ -1,0 +1,83 @@
+{
+  "_help": "All DH distances are in cm, and angles are in degrees. The paper frame is centred on the base axis. Update a_cm and d_cm using the measurement notes for each row.",
+  "dh": {
+    "convention": "standard",
+    "_axes": "The drawing solver uses the five listed alpha_deg values and holds wrist_twist at its aligned reference.",
+    "rows": [
+      {
+        "joint": "base",
+        "a_cm": 0.0,
+        "alpha_deg": -90,
+        "d_cm": 13.0,
+        "_measure": "a: horizontal common-normal offset from base yaw axis to shoulder axis, provisionally 0. d: paper to shoulder-axis height, estimated 13."
+      },
+      {
+        "joint": "shoulder",
+        "a_cm": 13.0,
+        "alpha_deg": 0,
+        "d_cm": 0.0,
+        "_measure": "a: perpendicular shoulder-to-elbow axis distance, measured 13. d: offset along the shoulder axis, provisionally 0."
+      },
+      {
+        "joint": "elbow",
+        "a_cm": 0.0,
+        "alpha_deg": 90,
+        "d_cm": 0.0,
+        "_measure": "a: common-normal offset between elbow and wrist-twist axes. d: offset along the elbow axis. Both are provisionally 0."
+      },
+      {
+        "joint": "wrist_twist",
+        "a_cm": 0.0,
+        "alpha_deg": -90,
+        "d_cm": 12.5,
+        "_measure": "a: common-normal offset between wrist-twist and wrist-tilt axes, provisionally 0. d: offset along the twist axis, approximated by the measured 9 + 3.5 cm elbow-to-tilt span."
+      },
+      {
+        "joint": "wrist_tilt",
+        "a_cm": 0.0,
+        "alpha_deg": 0,
+        "d_cm": 0.0,
+        "_measure": "Frame 5 starts at the tilt pivot. Measure tool_length_cm along frame 5 X from the wrist to the marker grip."
+      }
+    ],
+    "tool_length_cm": 10.5,
+    "pen_d_cm": -8.0,
+    "_tool": "Wrist pivot to marker grip along the gripper: 10.5 cm starting estimate. The fixed marker row is (a, alpha, d, theta) = (0, 0, pen_d_cm, 0), in the aligned grip frame."
+  },
+  "pen_offset_deg": 0.0,
+  "_pen_offset": "Marker angular correction in degrees from the perpendicular mount.",
+  "shoulder_up_deg": 150.0,
+  "_shoulder_up": "shoulder servo angle where the lower segment is vertical (photo estimate)",
+  "elbow_inline_deg": 15.0,
+  "_elbow_inline": "elbow servo angle where the forearm continues straight on from the lower segment (from: shoulder 135 + elbow 90 = forearm level)",
+  "wrist_inline_deg": 90.0,
+  "_wrist_inline": "wrist-tilt servo angle where the gripper is in line with the forearm (photo)",
+  "base_center_deg": 90.0,
+  "_base_center": "base servo angle pointing straight ahead (+ = left)",
+  "twist_deg": 90.0,
+  "gripper_deg": 90.0,
+  "_gripper": "gripper is glued and stays OFF; this is only the value sent in A commands (must equal the board's stored value)",
+  "pen_angle_deg": 180.0,
+  "_pen_angle": "pen direction from vertical-up: 180 = straight down; 170 = tip 10 deg forward (away from base)",
+  "press_cm": 0.05,
+  "lift_cm": 1.0,
+  "_press_lift": "pen-down target is press_cm below the paper; pen-up is lift_cm above it",
+  "limits": {
+    "base": [
+      0,
+      180
+    ],
+    "shoulder": [
+      0,
+      180
+    ],
+    "elbow": [
+      0,
+      180
+    ],
+    "tilt": [
+      0,
+      180
+    ]
+  }
+}

@@ -1,0 +1,45 @@
+{
+  "note": "light-contact poses, joint order base shoulder elbow twist tilt gripper; shoulder steps move the pen toward the base",
+  "poses": [
+    [
+      90.0,
+      120.0,
+      113.5,
+      90.0,
+      53.5,
+      90.0
+    ],
+    [
+      90.0,
+      123.0,
+      118.0,
+      90.0,
+      55.0,
+      90.0
+    ],
+    [
+      90.0,
+      126.0,
+      121.5,
+      90.0,
+      55.5,
+      90.0
+    ],
+    [
+      90.0,
+      129.0,
+      120.0,
+      90.0,
+      51.0,
+      90.0
+    ],
+    [
+      90.0,
+      132.0,
+      121.5,
+      90.0,
+      49.5,
+      90.0
+    ]
+  ]
+}

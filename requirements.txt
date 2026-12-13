@@ -1,0 +1,20 @@
+pyserial==3.5
+numpy>=1.26
+
+# Arm Station
+fastapi>=0.115,<1
+pydantic>=2,<3
+uvicorn[standard]>=0.34,<1
+scipy>=1.15,<2
+
+# Webcam shape detection
+opencv-python>=4.6,<5
+ultralytics==8.4.226
+
+# Hand tracking
+mediapipe>=0.10.14
+opencv-contrib-python>=4.6,<5
+
+# Python tests
+pytest>=8,<10
+httpx>=0.27,<1

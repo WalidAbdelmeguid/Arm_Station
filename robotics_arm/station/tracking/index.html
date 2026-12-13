@@ -1,0 +1,922 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Hand Tracking · Arm Station</title>
+<style>
+  :root {
+    color-scheme: dark;
+    --page: #151719;
+    --surface-1: #1d2023;
+    --surface-2: #25292c;
+    --border: #33373b;
+    --grid: #33373b;
+    --text-primary: #f1f0ee;
+    --text-secondary: #a5aaad;
+    --series-1: #338ced;   /* hand openness */
+    --series-2: #e76624;   /* gripper position */
+    --good: #0aac23;
+    --warning: #fbb315;
+    --critical: #dc3c3d;
+    --btn: #25292c;
+    --btn-hover: #2e3337;
+    --radius: 10px;
+  }
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  body {
+    margin: 0; background: var(--page); color: var(--text-primary);
+    font: 14px/1.45 "Inter", "Segoe UI", sans-serif;
+  }
+  header {
+    display: flex; align-items: center; gap: 16px; flex-wrap: wrap;
+    padding: 12px 14px; border: 1px solid var(--border); border-radius: var(--radius);
+    background: var(--surface-1);
+  }
+  h2 { font-size: 13px; margin: 0 0 12px; font-weight: 600; color: var(--text-secondary);
+       text-transform: uppercase; letter-spacing: .6px; }
+  .pills { display: flex; gap: 8px; flex-wrap: wrap; }
+  .pill {
+    display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px;
+    border: 1px solid var(--border); border-radius: 999px; font-size: 12.5px; color: var(--text-secondary);
+    white-space: nowrap;
+  }
+  .pill .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--text-secondary); }
+  .pill.good .dot { background: var(--good); }
+  .pill.bad .dot { background: var(--critical); }
+  .pill.warn .dot { background: var(--warning); }
+  .spacer { flex: 1; }
+
+  .seg { display: inline-flex; background: var(--surface-2); border: 1px solid var(--border); border-radius: 9px; padding: 3px; }
+  .seg button {
+    border: 0; background: transparent; color: var(--text-secondary); padding: 6px 14px; border-radius: 6px;
+    font: inherit; font-weight: 550; cursor: pointer;
+  }
+  .seg button[aria-pressed="true"] { background: var(--surface-1); color: var(--text-primary); box-shadow: 0 0 0 1px var(--border); }
+  .seg button[data-mode="paused"][aria-pressed="true"] { color: var(--critical); }
+
+  main {
+    display: grid; gap: 16px; padding: 16px 0 22px;
+    grid-template-columns: minmax(0, 1.65fr) minmax(300px, 1fr);
+  }
+  @media (max-width: 960px) { main { grid-template-columns: 1fr; } }
+  .col { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+  .card { background: var(--surface-1); border: 1px solid var(--border); border-radius: var(--radius); padding: 16px; }
+
+  /* camera */
+  .cam-card { padding: 0; overflow: hidden; }
+  .cam-bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 10px 12px; border-bottom: 1px solid var(--border); }
+  .cam-bar label { font-size: 13px; color: var(--text-secondary); }
+  .cam-bar select { max-width: 340px; }
+  .cam-bar .b { padding: 6px 10px; }
+  .cam { position: relative; overflow: hidden; background: #000; aspect-ratio: 4 / 3; }
+  .cam .badges { position: absolute; left: 12px; top: 12px; display: flex; flex-direction: column; align-items: flex-start; gap: 6px; }
+  .cam img { width: 100%; height: 100%; object-fit: contain; display: block; }
+  .cam img[hidden] { display: none; }
+  .cam .badge {
+    padding: 5px 10px; border-radius: 6px; max-width: 520px;
+    background: rgba(0,0,0,.65); color: #fff; font-size: 13px; display: none; align-items: center; gap: 6px;
+  }
+  .cam .badge.show { display: inline-flex; }
+  .cam .badge .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--warning); }
+  .cam .offline {
+    position: absolute; inset: 0; display: none; place-items: center; color: #bbb; text-align: center; padding: 20px;
+  }
+  .cam .offline.show { display: grid; }
+
+  /* gripper */
+  .grip { display: grid; grid-template-columns: 120px 1fr; gap: 16px; align-items: center; }
+  .grip svg { width: 120px; height: 130px; }
+  .jaw { transition: transform 90ms linear; fill: var(--text-secondary); }
+  .grip-body { fill: var(--surface-2); stroke: var(--border); }
+  .hero { font-size: 44px; font-weight: 650; line-height: 1; font-variant-numeric: tabular-nums; }
+  .hero small { font-size: 18px; color: var(--text-secondary); font-weight: 500; margin-left: 2px; }
+  .sub { color: var(--text-secondary); font-size: 13px; margin-top: 6px; }
+  .bars { margin-top: 12px; display: grid; gap: 8px; }
+  .bar-row { display: grid; grid-template-columns: 112px 1fr 44px; gap: 8px; align-items: center; font-size: 12.5px; color: var(--text-secondary); }
+  .bar-row .num { text-align: right; color: var(--text-primary); font-variant-numeric: tabular-nums; }
+  .bar { height: 8px; border-radius: 4px; background: var(--surface-2); overflow: hidden; }
+  .bar > i { display: block; height: 100%; border-radius: 4px; width: 0; transition: width 90ms linear; }
+  .key { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 6px; vertical-align: -1px; }
+
+  /* chart */
+  .chart-head { display: flex; align-items: baseline; gap: 16px; flex-wrap: wrap; margin-bottom: 8px; }
+  .chart-head h2 { margin: 0; }
+  .legend { display: flex; gap: 14px; font-size: 12.5px; color: var(--text-secondary); }
+  .legend span { display: inline-flex; align-items: center; }
+  .legend .line { width: 14px; height: 2px; border-radius: 1px; margin-right: 6px; }
+  .chart-wrap { position: relative; height: 220px; }
+  .chart-wrap canvas { width: 100%; height: 100%; display: block; cursor: crosshair; }
+  .tip {
+    position: absolute; pointer-events: none; background: var(--surface-1); border: 1px solid var(--border);
+    border-radius: 8px; padding: 7px 10px; font-size: 12.5px; box-shadow: 0 4px 16px rgba(0,0,0,.25);
+    display: none; white-space: nowrap; z-index: 2;
+  }
+  .tip .t { color: var(--text-secondary); margin-bottom: 3px; }
+  .tip div { display: flex; align-items: center; gap: 6px; }
+  .tip b { font-variant-numeric: tabular-nums; margin-left: auto; padding-left: 12px; font-weight: 600; }
+  details { margin-top: 10px; font-size: 12.5px; color: var(--text-secondary); }
+  summary { cursor: pointer; }
+  table { border-collapse: collapse; width: 100%; margin-top: 8px; font-variant-numeric: tabular-nums; }
+  th, td { text-align: right; padding: 4px 8px; border-bottom: 1px solid var(--grid); color: var(--text-primary); }
+  th { color: var(--text-secondary); font-weight: 500; }
+  th:first-child, td:first-child { text-align: left; }
+
+  /* controls */
+  .btns { display: flex; gap: 8px; flex-wrap: wrap; }
+  .arrow-pad {
+    display: grid; grid-template-columns: repeat(3, minmax(60px, 90px));
+    grid-template-areas: ". up ." "left down right"; justify-content: center; gap: 8px; margin: 20px 0;
+  }
+  .arrow-pad button { min-height: 62px; touch-action: none; }
+  .arrow-pad button.is-held { background: var(--text-primary); color: var(--surface-1); }
+  #mega-motion { margin-top: 10px; }
+  #mega-motion[hidden] { display: none; }
+  button.b {
+    font: inherit; font-weight: 550; padding: 8px 12px; border-radius: 8px; border: 1px solid var(--border);
+    background: var(--btn); color: var(--text-primary); cursor: pointer;
+  }
+  button.b:hover:not(:disabled) { background: var(--btn-hover); }
+  button.b:disabled { opacity: .45; cursor: not-allowed; }
+  button.b.primary { background: var(--text-primary); color: var(--surface-1); border-color: transparent; }
+  button.b.primary:hover:not(:disabled) { opacity: .88; background: var(--text-primary); }
+  kbd {
+    font: 11px ui-monospace, monospace; border: 1px solid var(--border); border-bottom-width: 2px;
+    border-radius: 4px; padding: 0 4px; margin-left: 6px; color: var(--text-secondary);
+  }
+  .field { display: grid; grid-template-columns: 1fr auto; gap: 4px 10px; align-items: center; margin-bottom: 12px; }
+  .field label { font-size: 13px; }
+  .field output { font-variant-numeric: tabular-nums; color: var(--text-secondary); font-size: 13px; }
+  .field input[type=range] { grid-column: 1 / -1; width: 100%; accent-color: var(--text-primary); }
+  .field .hint { grid-column: 1 / -1; font-size: 12px; color: var(--text-secondary); margin-top: -2px; }
+  .muted { color: var(--text-secondary); font-size: 12.5px; }
+
+  /* calibration meter */
+  .meter { position: relative; height: 34px; margin: 6px 0 14px; }
+  .meter .track { position: absolute; left: 0; right: 0; top: 14px; height: 6px; border-radius: 3px; background: var(--surface-2); }
+  .meter .range { position: absolute; top: 14px; height: 6px; background: var(--text-secondary); opacity: .35; border-radius: 3px; }
+  .meter .mark { position: absolute; top: 8px; width: 2px; height: 18px; background: var(--text-secondary); transform: translateX(-1px); }
+  .meter .mark span { position: absolute; top: 20px; left: 50%; transform: translateX(-50%); font-size: 11px; color: var(--text-secondary); white-space: nowrap; }
+  .meter .cur { position: absolute; top: 9px; width: 16px; height: 16px; border-radius: 50%; background: var(--series-1);
+                border: 2px solid var(--surface-1); transform: translateX(-8px); transition: left 90ms linear; }
+  .meter .cur.hidden { opacity: .25; }
+
+  select {
+    font: inherit; padding: 7px 8px; border-radius: 8px; border: 1px solid var(--border);
+    background: var(--surface-2); color: var(--text-primary); flex: 1; min-width: 0;
+  }
+  .row { display: flex; gap: 8px; align-items: center; }
+  .kv { display: grid; grid-template-columns: auto 1fr; gap: 4px 12px; margin-top: 12px; font-size: 12.5px; }
+  .kv dt { color: var(--text-secondary); }
+  .kv dd { margin: 0; font-family: ui-monospace, monospace; overflow-wrap: anywhere; }
+
+  .toast {
+    position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%) translateY(20px); opacity: 0;
+    background: var(--text-primary); color: var(--surface-1); padding: 10px 16px; border-radius: 8px;
+    transition: all .2s; pointer-events: none; font-weight: 500; max-width: 90vw;
+  }
+  .toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+</style>
+</head>
+<body>
+<section id="tracking-session" class="card" aria-live="polite">
+  <span id="session-message">Connecting to Hand Tracking…</span>
+  <button class="b" id="retry-session" hidden>Retry</button>
+</section>
+<header hidden>
+  <div class="pills">
+    <span class="pill" id="pill-link"><span class="dot"></span><span>Connecting…</span></span>
+    <span class="pill" id="pill-hand"><span class="dot"></span><span>—</span></span>
+    <span class="pill" id="pill-serial"><span class="dot"></span><span>—</span></span>
+    <span class="pill" id="pill-fps"><span>— fps</span></span>
+  </div>
+  <div class="spacer"></div>
+  <div class="seg" role="group" aria-label="Control mode">
+    <button data-mode="hand" aria-pressed="false">Hand tracking</button>
+    <button data-mode="arrows" aria-pressed="false" aria-controls="arrow-controls" disabled>Arrow Control</button>
+    <button data-mode="manual" aria-pressed="false">Manual gripper</button>
+    <button data-mode="paused" aria-pressed="false">Pause<kbd>Space</kbd></button>
+  </div>
+</header>
+
+<main hidden>
+  <div class="col">
+    <section class="card" id="arrow-controls" aria-labelledby="arrow-heading" hidden>
+      <h2 id="arrow-heading">Arrow Control</h2>
+      <p class="muted" id="arrow-hint">Connect the Mega and enable arm motion to use the arrows.</p>
+      <p class="muted" id="arrow-base-status" hidden></p>
+      <div class="arrow-pad" role="group" aria-label="Turn, raise, or lower the arm">
+        <button class="b" data-arrow="ArrowUp" style="grid-area:up" aria-label="Raise the arm" disabled>↑</button>
+        <button class="b" data-arrow="ArrowLeft" style="grid-area:left" aria-label="Turn base left" disabled>←</button>
+        <button class="b" data-arrow="ArrowDown" style="grid-area:down" aria-label="Lower the arm" disabled>↓</button>
+        <button class="b" data-arrow="ArrowRight" style="grid-area:right" aria-label="Turn base right" disabled>→</button>
+      </div>
+    </section>
+    <div class="card cam-card">
+      <div class="cam-bar">
+        <label for="cams">Camera</label>
+        <select id="cams" aria-label="Camera"></select>
+        <button class="b" id="cams-refresh" title="Refresh camera list">↻</button>
+        <button class="b" id="camera-toggle" disabled>Close camera</button>
+      </div>
+      <div class="cam">
+        <img id="cam" alt="Live camera feed with tracked hand" hidden>
+        <div class="badges">
+          <div class="badge" id="dark"><span class="dot"></span>Image is black: check the privacy shutter / camera-off key, or pick another camera</div>
+          <div class="badge" id="nohand"><span class="dot"></span>No hand in view: holding position</div>
+        </div>
+        <div class="offline" id="offline">Camera stream unavailable.<br>Is dashboard.py running?</div>
+      </div>
+    </div>
+
+    <div class="card" id="hand-chart">
+      <div class="chart-head">
+        <h2>Last 20 seconds</h2>
+        <div class="legend" id="legend">
+          <span><i class="line" style="background:var(--series-1)"></i>Hand openness</span>
+          <span><i class="line" style="background:var(--series-2)"></i>Gripper position</span>
+        </div>
+      </div>
+      <div class="chart-wrap" id="chart-wrap">
+        <canvas id="chart" aria-label="Line chart of hand openness and gripper position over the last 20 seconds" role="img"></canvas>
+        <div class="tip" id="tip"></div>
+      </div>
+      <details id="table-view">
+        <summary>Show values as a table</summary>
+        <table><thead><tr><th>Time</th><th>Hand openness</th><th>Gripper position</th><th>Angle sent</th></tr></thead>
+          <tbody id="table-body"></tbody></table>
+      </details>
+    </div>
+  </div>
+
+  <div class="col">
+    <div class="card">
+      <h2>Gripper</h2>
+      <div class="grip">
+        <svg viewBox="0 0 120 130" aria-hidden="true">
+          <rect class="grip-body" x="30" y="86" width="60" height="36" rx="6"/>
+          <g id="jaw-l" class="jaw" style="transform-origin: 46px 88px">
+            <rect x="40" y="18" width="12" height="72" rx="5"/>
+            <rect x="40" y="18" width="18" height="10" rx="4"/>
+          </g>
+          <g id="jaw-r" class="jaw" style="transform-origin: 74px 88px">
+            <rect x="68" y="18" width="12" height="72" rx="5"/>
+            <rect x="62" y="18" width="18" height="10" rx="4"/>
+          </g>
+        </svg>
+        <div>
+          <div class="hero"><span id="angle">—</span><small>°</small></div>
+          <div class="sub" id="grip-sub">—</div>
+        </div>
+      </div>
+      <div class="bars">
+        <div class="bar-row"><span><i class="key" style="background:var(--series-1)"></i>Hand openness</span>
+          <div class="bar"><i id="bar-hand" style="background:var(--series-1)"></i></div><span class="num" id="num-hand">—</span></div>
+        <div class="bar-row"><span><i class="key" style="background:var(--series-2)"></i>Gripper</span>
+          <div class="bar"><i id="bar-grip" style="background:var(--series-2)"></i></div><span class="num" id="num-grip">—</span></div>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>Manual control</h2>
+      <div class="field">
+        <label for="manual">Gripper angle</label><output id="manual-out">—</output>
+        <input type="range" id="manual" min="0" max="180" step="1">
+        <span class="hint" id="manual-hint">Switch to <b>Manual</b> mode to drive the gripper with this slider.</span>
+      </div>
+      <div class="btns">
+        <button class="b" id="m-close">Close</button>
+        <button class="b" id="m-mid">Half</button>
+        <button class="b" id="m-open">Open</button>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>Calibration</h2>
+      <div class="meter" id="meter">
+        <div class="track"></div>
+        <div class="range" id="m-range"></div>
+        <div class="mark" id="m-closed"><span>closed</span></div>
+        <div class="mark" id="m-open"><span>open</span></div>
+        <div class="cur" id="m-cur" title="Your hand now"></div>
+      </div>
+      <div class="btns">
+        <button class="b" id="cal-closed">Set closed (fist)<kbd>C</kbd></button>
+        <button class="b" id="cal-open">Set open<kbd>O</kbd></button>
+        <button class="b" id="cal-reset">Reset<kbd>R</kbd></button>
+      </div>
+      <p class="muted" id="cal-text" style="margin:10px 0 0">Make a fist and press <b>Set closed</b>, then spread your fingers and press <b>Set open</b>.</p>
+    </div>
+
+    <div class="card">
+      <h2>Tuning</h2>
+      <div class="field">
+        <label for="s-open">Open angle</label><output id="s-open-out"></output>
+        <input type="range" id="s-open" data-key="open_angle" min="0" max="180" step="1">
+      </div>
+      <div class="field">
+        <label for="s-closed">Closed angle</label><output id="s-closed-out"></output>
+        <input type="range" id="s-closed" data-key="closed_angle" min="0" max="180" step="1">
+        <span class="hint" id="angle-limits"></span>
+      </div>
+      <div class="field">
+        <label for="s-smooth">Smoothing</label><output id="s-smooth-out"></output>
+        <input type="range" id="s-smooth" data-key="smoothing" min="0.05" max="1" step="0.05">
+        <span class="hint">Lower is smoother but slower to respond.</span>
+      </div>
+      <div class="field" style="margin-bottom:0">
+        <label for="s-dead">Deadband</label><output id="s-dead-out"></output>
+        <input type="range" id="s-dead" data-key="deadband" min="0" max="10" step="1">
+        <span class="hint">Ignore changes smaller than this many degrees (stops jitter).</span>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>Arduino</h2>
+      <p class="muted" id="arduino-hint">Connect using Robot connection in the Arm Station header.</p>
+      <div class="btns" id="mega-motion" hidden>
+        <button class="b" id="arm-motion" disabled>Enable arm motion</button>
+        <button class="b" id="gripper-motion" hidden disabled>Enable gripper</button>
+        <button class="b" id="release-motion" disabled>Release servos</button>
+      </div>
+      <p class="muted" id="gripper-hint" hidden>Remove the drawing pen and clear the jaws before enabling. The gripper can move when enabled.</p>
+      <div id="arm-controls" hidden>
+        <p class="muted">Support the arm near its last held pose, clear its path, and check cable slack on the right. In Hand tracking, hold your palm near the middle of the guide before moving it. Support the arm again before releasing the servos.</p>
+        <label><input id="invert-steering" type="checkbox"> Reverse left/right</label>
+        <div class="field">
+          <label for="motion-speed">Servo speed</label><output id="motion-speed-out"></output>
+          <input type="range" id="motion-speed" data-key="motion_speed" min="20" max="60" step="5">
+        </div>
+        <dl class="kv">
+          <dt>Arm control</dt><dd id="arm-status">—</dd>
+          <dt>Commanded base θ₁</dt><dd id="arm-base">—</dd>
+          <dt>Commanded shoulder servo</dt><dd id="arm-shoulder">—</dd>
+          <dt>Commanded elbow servo</dt><dd id="arm-elbow">—</dd>
+          <dt>Wrist roll θ₄</dt><dd id="arm-wrist-roll">—</dd>
+        </dl>
+      </div>
+      <dl class="kv">
+        <dt>Status</dt><dd id="serial-status">—</dd>
+        <dt>Last sent</dt><dd id="serial-sent">—</dd>
+        <dt>Last reply</dt><dd id="serial-reply">—</dd>
+      </dl>
+    </div>
+  </div>
+</main>
+<div class="toast" id="toast" role="status"></div>
+
+<script>
+const $ = (id) => document.getElementById(id);
+let state = null;
+const WINDOW_MS = 20000;
+const samples = [];  // {t, hand, grip, sent}
+const client = location.hash.slice(1) || crypto.randomUUID();
+const sessionBody = action => JSON.stringify({action});
+const jsonHeaders = {"Content-Type": "application/json"};
+let heartbeat, events;
+
+function trackingUrl(path) {
+  const url = new URL(path.replace(/^\//, ""), location.href);
+  url.searchParams.set("client", client);
+  return url;
+}
+
+function showSessionProblem(message) {
+  clearInterval(heartbeat);
+  events?.close();
+  $("cam").removeAttribute("src");
+  streamActive = false;
+  stopArrows();
+  document.querySelector("header").hidden = true;
+  document.querySelector("main").hidden = true;
+  $("session-message").textContent = message;
+  $("retry-session").hidden = false;
+  $("tracking-session").hidden = false;
+}
+
+async function updateSession(action) {
+  const response = await fetch(trackingUrl("/api/session"), {
+    method: "POST", headers: jsonHeaders, body: sessionBody(action),
+  });
+  if (!response.ok) throw new Error((await response.json()).detail);
+}
+
+async function startSession() {
+  $("retry-session").hidden = true;
+  $("session-message").textContent = "Connecting to Hand Tracking…";
+  try {
+    await updateSession("open");
+    $("tracking-session").hidden = true;
+    document.querySelector("header").hidden = false;
+    document.querySelector("main").hidden = false;
+    connectEvents();
+    loadCameras();
+    heartbeat = setInterval(() => {
+      updateSession("heartbeat").catch(error => showSessionProblem(error.message));
+    }, 1000);
+  } catch (error) {
+    showSessionProblem(error.message);
+  }
+}
+
+$("retry-session").onclick = startSession;
+window.addEventListener("pagehide", () => {
+  clearInterval(heartbeat);
+  events?.close();
+  navigator.sendBeacon(trackingUrl("/api/session"), new Blob([sessionBody("close")], {type: "application/json"}));
+});
+
+// ---------------------------------------------------------------- API
+async function post(path, body) {
+  try {
+    const r = await fetch(trackingUrl(path), {method: "POST", headers: jsonHeaders, body: JSON.stringify(body)});
+    const data = await r.json();
+    if (!r.ok) { toast(data.detail || `Error ${r.status}`); return null; }
+    return data;
+  } catch (e) { toast("Dashboard server not reachable"); return null; }
+}
+let toastTimer;
+function toast(msg) {
+  const el = $("toast"); el.textContent = msg; el.classList.add("show");
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => el.classList.remove("show"), 2600);
+}
+
+// ---------------------------------------------------------------- live state
+function connectEvents() {
+  events = new EventSource(trackingUrl("/events"));
+  events.onopen = () => setPill("pill-link", "good", "Live");
+  events.onmessage = (ev) => { state = JSON.parse(ev.data); onState(state); };
+  events.onerror = () => setPill("pill-link", "bad", "Disconnected: retrying…");
+}
+function setPill(id, cls, text) {
+  const el = $(id); el.className = "pill " + (cls || "");
+  el.lastElementChild.textContent = text;
+}
+
+const gripPct = (s) => {
+  const a = s.sent_angle ?? s.angle, {open_angle: o, closed_angle: c} = s.settings;
+  if (o === c) return 0;
+  return Math.max(0, Math.min(1, (a - c) / (o - c)));
+};
+
+function onState(s) {
+  // header
+  setPill("pill-hand", s.hand_seen ? "good" : "warn",
+          s.camera.active === false ? "Camera off" : s.hand_seen ? "Hand detected" : "No hand");
+  const mega = s.serial.protocol === "mega", live = s.serial.motion_enabled;
+  const anyMotion = live || (s.arm ?? s.plane)?.enabled;
+  setPill("pill-serial", anyMotion ? "good" : "warn",
+          s.serial.connected ? (mega ? "Mega " : "Arduino ") + s.serial.port + (anyMotion ? "" : " · disabled")
+                             : "Simulated: no arm connected");
+  $("pill-fps").lastElementChild.textContent = s.camera.active === false ? "— fps" : `${s.fps.toFixed(0)} fps`;
+  document.querySelectorAll(".seg button").forEach(b => b.setAttribute("aria-pressed", b.dataset.mode === s.mode));
+  document.querySelector('[data-mode="arrows"]').disabled = !(s.arm ?? s.plane)?.available;
+  $("arrow-controls").hidden = s.mode !== "arrows";
+  $("hand-chart").hidden = s.mode === "arrows";
+  renderCamera(s);
+
+  // gripper
+  const hand = s.openness, grip = gripPct(s);
+  $("angle").textContent = s.angle;
+  const modeText = {hand: s.camera.active === false ? "Holding · camera off" : "Following your hand",
+                    manual: "Manual control", arrows: "Holding gripper", paused: "Paused"}[s.mode];
+  $("grip-sub").textContent = live ? modeText : s.serial.connected ? "Gripper disabled · preview" : `${modeText} · simulated`;
+  $("bar-hand").style.width = (hand * 100) + "%";  $("num-hand").textContent = Math.round(hand * 100) + "%";
+  $("bar-grip").style.width = (grip * 100) + "%";  $("num-grip").textContent = Math.round(grip * 100) + "%";
+  const spread = 4 + grip * 22;
+  $("jaw-l").style.transform = `rotate(${-spread}deg)`;
+  $("jaw-r").style.transform = `rotate(${spread}deg)`;
+
+  // manual
+  const manualOn = s.mode === "manual";
+  const [minAngle, maxAngle] = s.serial.angle_limits;
+  for (const id of ["manual", "s-open", "s-closed"]) {
+    $(id).min = minAngle;
+    $(id).max = maxAngle;
+  }
+  $("angle-limits").textContent = mega ? `Mega gripper range: ${minAngle}–${maxAngle}°.`
+                                      : "Match the endpoints to the limits in the Uno sketch.";
+  $("manual").disabled = !manualOn;
+  ["m-close", "m-mid", "m-open"].forEach(id => $(id).disabled = !manualOn);
+  $("manual-hint").style.display = manualOn ? "none" : "";
+  syncSlider("manual", s.manual_angle, v => `${v}°`);
+
+  // calibration meter: scale 0.6 .. 2.2
+  const lo = 0.6, hi = 2.2, pos = v => `${Math.max(0, Math.min(1, (v - lo) / (hi - lo))) * 100}%`;
+  $("m-closed").style.left = pos(s.calib.closed);
+  $("m-open").style.left = pos(s.calib.open);
+  $("m-range").style.left = pos(Math.min(s.calib.closed, s.calib.open));
+  $("m-range").style.width = `calc(${pos(Math.max(s.calib.closed, s.calib.open))} - ${pos(Math.min(s.calib.closed, s.calib.open))})`;
+  $("m-cur").style.left = pos(s.ratio || lo);
+  $("m-cur").classList.toggle("hidden", !s.hand_seen);
+  ["cal-closed", "cal-open"].forEach(id => $(id).disabled = !s.hand_seen);
+
+  // tuning
+  syncSlider("s-open", s.settings.open_angle, v => `${v}°`);
+  syncSlider("s-closed", s.settings.closed_angle, v => `${v}°`);
+  syncSlider("s-smooth", s.settings.smoothing, v => Number(v).toFixed(2));
+  syncSlider("s-dead", s.settings.deadband, v => `${v}°`);
+  syncSlider("motion-speed", s.settings.motion_speed, v => `${v}°/s`);
+
+  // serial
+  renderSerial(s);
+
+  // history
+  const now = s.t * 1000;
+  samples.push({t: now, hand, grip, sent: s.sent_angle});
+  while (samples.length && samples[0].t < now - WINDOW_MS) samples.shift();
+}
+
+// sliders: don't overwrite while the user is dragging
+const dragging = new Set();
+function syncSlider(id, value, fmt) {
+  const el = $(id), out = $(id + "-out");
+  if (!dragging.has(id) && document.activeElement !== el) el.value = value;
+  out.textContent = fmt(el.value);
+}
+function throttle(fn, ms) {
+  let last = 0, timer;
+  return (...a) => {
+    const now = Date.now(); clearTimeout(timer);
+    if (now - last >= ms) { last = now; fn(...a); }
+    else timer = setTimeout(() => { last = Date.now(); fn(...a); }, ms - (now - last));
+  };
+}
+document.querySelectorAll("input[type=range]").forEach(el => {
+  el.addEventListener("pointerdown", () => dragging.add(el.id));
+  el.addEventListener("pointerup", () => { dragging.delete(el.id); el.blur(); });
+});
+const sendManual = throttle(v => post("/api/manual", {angle: Number(v)}), 50);
+$("manual").addEventListener("input", e => { $("manual-out").textContent = e.target.value + "°"; sendManual(e.target.value); });
+const settingSenders = {};
+document.querySelectorAll("input[data-key]").forEach(el => {
+  settingSenders[el.id] = throttle(v => post("/api/settings", {[el.dataset.key]: Number(v)}), 100);
+  el.addEventListener("input", () => settingSenders[el.id](el.value));
+});
+const preset = (which) => {
+  if (!state) return;
+  const {open_angle: o, closed_angle: c} = state.settings;
+  post("/api/manual", {angle: which === "open" ? o : which === "closed" ? c : Math.round((o + c) / 2)});
+};
+$("m-close").onclick = () => preset("closed");
+$("m-mid").onclick = () => preset("mid");
+$("m-open").onclick = () => preset("open");
+
+// modes
+let resumeMode = "hand";
+function selectMode(mode) {
+  stopArrows();
+  if (mode === "paused" && state?.mode && state.mode !== "paused") resumeMode = state.mode;
+  return post("/api/mode", {mode});
+}
+document.querySelectorAll(".seg button").forEach(b => b.onclick = () => selectMode(b.dataset.mode));
+
+// calibration
+async function calibrate(which) {
+  const r = await post("/api/calibrate", {which});
+  if (r) toast(which === "reset" ? "Calibration reset" : `Saved "${which}" pose (ratio ${r.ratio.toFixed(2)})`);
+}
+$("cal-closed").onclick = () => calibrate("closed");
+$("cal-open").onclick = () => calibrate("open");
+$("cal-reset").onclick = () => calibrate("reset");
+
+// serial
+let serialBusy = false;
+function renderSerial(s) {
+  const {connected, protocol, motion_enabled, status, last_reply} = s.serial;
+  const mega = protocol === "mega";
+  $("arduino-hint").hidden = connected;
+  $("mega-motion").hidden = !mega;
+  $("arm-controls").hidden = !mega;
+  const arm = s.arm ?? s.plane;
+  $("arm-motion").disabled = serialBusy || !connected || !s.arm?.available || (arm.enabled && !arm.can_resume);
+  $("arm-motion").textContent = arm?.can_resume ? "Resume arm motion"
+    : arm?.enabled ? "Arm motion enabled" : "Enable arm motion";
+  $("arrow-hint").textContent = arrowReady(s)
+    ? "Left and right turn the base. Up and down raise or lower the arm. Release to hold."
+    : arm?.can_resume ? "Resume arm motion to continue."
+    : "Connect the Mega and enable arm motion to use the arrows.";
+  if (!arrowReady(s)) stopArrows();
+  $("arrow-base-status").hidden = !s.base_rotation;
+  if (s.base_rotation) {
+    const {angle, servo, station270, limits: [min, max]} = s.base_rotation;
+    const scale = servo == null ? "" : ` Servo ${servo}°. Arm Station 270° scale ${station270}°.`;
+    $("arrow-base-status").textContent = `Commanded θ₁ ${angle}°. Limits ${min}° to ${max}°.` + scale;
+  }
+  arrowButtons.forEach(button => button.disabled = !arrowReady(s));
+  $("gripper-motion").hidden = !mega;
+  $("gripper-motion").disabled = serialBusy || !connected || motion_enabled;
+  $("gripper-motion").textContent = motion_enabled ? "Gripper enabled" : "Enable gripper";
+  $("release-motion").disabled = serialBusy || !(motion_enabled || arm?.enabled);
+  $("gripper-hint").hidden = !mega || !connected || motion_enabled;
+  if (arm) {
+    $("arm-status").textContent = arm.available ? arm.status : "Arm DH project unavailable";
+    $("arm-base").textContent = s.base_rotation ? `${s.base_rotation.angle}°` : "—";
+    $("arm-shoulder").textContent = arm.shoulder == null ? "—" : `${arm.shoulder}°`;
+    $("arm-elbow").textContent = arm.elbow == null ? "—" : `${arm.elbow}°`;
+    const wrist = arm.wrist_roll;
+    $("arm-wrist-roll").textContent = !connected || !wrist ? "—"
+      : !wrist.release_supported ? "Firmware update required"
+      : !arm.enabled ? "Off" : wrist.held ? "Holding" : "Relaxed";
+    $("invert-steering").checked = arm.inverted;
+  }
+  $("serial-status").textContent = status;
+  $("serial-sent").textContent = motion_enabled && s.sent_angle != null ? `${s.sent_angle}°` : "—";
+  $("serial-reply").textContent = last_reply || "—";
+}
+async function serialAction(action) {
+  if (serialBusy || !state) return;
+  stopArrows();
+  serialBusy = true;
+  renderSerial(state);
+  if (action === "enable_arm") $("arm-motion").textContent = "Enabling arm motion…";
+  const result = await post("/api/serial", {action});
+  serialBusy = false;
+  if (result) state = result;
+  renderSerial(state);
+}
+$("arm-motion").onclick = () => serialAction("enable_arm");
+$("gripper-motion").onclick = () => serialAction("enable");
+$("release-motion").onclick = () => serialAction("release");
+$("invert-steering").onchange = e => post("/api/steering", {inverted: e.target.checked});
+
+const arrowVectors = {ArrowLeft: [1, 0], ArrowRight: [-1, 0], ArrowUp: [0, 1], ArrowDown: [0, -1]};
+const arrowButtons = document.querySelectorAll("[data-arrow]");
+const heldArrows = new Map();
+let arrowTimer = null, jogPending = false;
+
+function arrowReady(s = state) {
+  return s?.mode === "arrows" && s.serial.connected && s.arm?.enabled && !s.arm.can_resume
+    && !serialBusy;
+}
+
+function renderHeldArrows() {
+  const keys = new Set(heldArrows.values());
+  arrowButtons.forEach(button => button.classList.toggle("is-held", keys.has(button.dataset.arrow)));
+}
+
+function stopArrows() {
+  heldArrows.clear();
+  clearInterval(arrowTimer);
+  arrowTimer = null;
+  renderHeldArrows();
+}
+
+async function sendArrow(singleKey) {
+  if (!arrowReady() || jogPending || document.hidden) return;
+  let horizontal = 0, vertical = 0;
+  const keys = singleKey ? [singleKey] : new Set(heldArrows.values());
+  for (const key of keys) {
+    horizontal += arrowVectors[key][0];
+    vertical += arrowVectors[key][1];
+  }
+  if (!horizontal && !vertical) return;
+  jogPending = true;
+  const result = await post("/api/jog", {horizontal: Math.sign(horizontal), vertical: Math.sign(vertical)});
+  jogPending = false;
+  if (!result) stopArrows();
+}
+
+function startArrow(id, key) {
+  if (!arrowReady() || heldArrows.has(id)) return;
+  heldArrows.set(id, key);
+  renderHeldArrows();
+  if (arrowTimer === null) arrowTimer = setInterval(sendArrow, 90);
+  void sendArrow();
+}
+
+function endArrow(id) {
+  heldArrows.delete(id);
+  if (heldArrows.size) renderHeldArrows();
+  else stopArrows();
+}
+
+for (const button of arrowButtons) {
+  button.onpointerdown = event => {
+    if (event.button !== 0) return;
+    button.setPointerCapture(event.pointerId);
+    startArrow(event.pointerId, button.dataset.arrow);
+  };
+  for (const type of ["pointerup", "pointercancel", "lostpointercapture"]) {
+    button.addEventListener(type, event => endArrow(event.pointerId));
+  }
+  button.onclick = event => {
+    if (event.detail === 0) void sendArrow(button.dataset.arrow); // Keyboard or assistive activation.
+  };
+}
+window.addEventListener("blur", stopArrows);
+document.addEventListener("visibilitychange", () => { if (document.hidden) stopArrows(); });
+
+// cameras
+let camSwitching = false, camLoading = false, streamActive = false, streamFailed = false, streamRetry = null;
+
+function renderCamera(s) {
+  const camera = s.camera;
+  const active = camera.active !== false;
+  const image = $("cam"), sel = $("cams");
+  if (streamActive !== active) {
+    streamActive = active;
+    streamFailed = false;
+    clearTimeout(streamRetry);
+    image.hidden = !active;
+    if (active) image.src = trackingUrl("/stream.mjpg?t=" + Date.now());
+    else image.removeAttribute("src");
+  }
+  $("camera-toggle").textContent = active ? "Close camera" : "Open camera";
+  $("camera-toggle").disabled = camSwitching || typeof camera.active !== "boolean";
+  $("cams-refresh").disabled = camLoading || camSwitching;
+  sel.disabled = camSwitching;
+  $("nohand").classList.toggle("show", active && !s.hand_seen && s.mode === "hand" && !camera.dark);
+  $("dark").classList.toggle("show", active && camera.dark);
+  const message = camera.error || (!active ? "Camera is off" : streamFailed ? "Camera stream unavailable" : "");
+  $("offline").textContent = message;
+  $("offline").classList.toggle("show", Boolean(message));
+  if (active && document.activeElement !== sel && !camSwitching && sel.value !== String(camera.index)) {
+    if (![...sel.options].some(option => option.value === String(camera.index))) {
+      sel.add(new Option("Camera " + camera.index, camera.index));
+    }
+    sel.value = String(camera.index);
+  }
+}
+
+async function loadCameras(refresh = false) {
+  if (camLoading) return;
+  camLoading = true;
+  try {
+    const url = trackingUrl("/api/cameras");
+    if (refresh) url.searchParams.set("refresh", "true");
+    const {cameras, current} = await (await fetch(url)).json();
+    const sel = $("cams");
+    sel.replaceChildren();
+    cameras.forEach(c => sel.add(new Option(`${c.name} (${c.device})`, c.index, false, c.index === current)));
+    if (!cameras.some(c => c.index === current)) sel.add(new Option(`Camera ${current}`, current, true, true));
+  } catch (e) {
+    toast("Camera list unavailable");
+  } finally {
+    camLoading = false;
+    if (state) renderCamera(state);
+  }
+}
+$("cams-refresh").onclick = () => loadCameras(true);
+async function changeCamera(action, index) {
+  if (!state || camSwitching) return;
+  camSwitching = true;
+  renderCamera(state);
+  const result = await post("/api/camera", {action, index});
+  camSwitching = false;
+  if (result) state = result;
+  renderCamera(state);
+}
+$("camera-toggle").onclick = () => {
+  const index = Number($("cams").value || state.camera.index);
+  void changeCamera(state.camera.active ? "close" : "open", index);
+};
+$("cams").onchange = (event) => {
+  if (state?.camera.active !== false) void changeCamera("open", Number(event.target.value));
+};
+
+// keyboard shortcuts
+document.addEventListener("keydown", (e) => {
+  if (e.target.matches("input, select, textarea, [contenteditable]") || e.ctrlKey || e.metaKey || e.altKey) return;
+  if (state?.mode === "arrows" && Object.hasOwn(arrowVectors, e.key)) {
+    e.preventDefault();
+    if (!e.repeat) startArrow(e.key, e.key);
+    return;
+  }
+  const k = e.key.toLowerCase();
+  if (k === "escape") stopArrows();
+  if (k === " " && !e.target.closest("button")) {
+    e.preventDefault();
+    if (!e.repeat) void selectMode(state?.mode === "paused" ? resumeMode : "paused");
+    return;
+  }
+  if (state?.mode === "arrows") return;
+  if (k === "c") calibrate("closed");
+  else if (k === "o") calibrate("open");
+  else if (k === "r") calibrate("reset");
+});
+document.addEventListener("keyup", (event) => {
+  if (Object.hasOwn(arrowVectors, event.key)) endArrow(event.key);
+});
+
+// camera stream error
+$("cam").onerror = () => {
+  if (!streamActive || !state) return;
+  streamFailed = true;
+  renderCamera(state);
+  clearTimeout(streamRetry);
+  streamRetry = setTimeout(() => {
+    if (streamActive) $("cam").src = trackingUrl("/stream.mjpg?t=" + Date.now());
+  }, 2000);
+};
+$("cam").onload = () => {
+  streamFailed = false;
+  if (state) renderCamera(state);
+};
+
+// ---------------------------------------------------------------- chart
+const canvas = $("chart"), ctx = canvas.getContext("2d"), tip = $("tip");
+let hoverX = null;
+const css = (v) => getComputedStyle(document.documentElement).getPropertyValue(v).trim();
+const PAD = {l: 40, r: 64, t: 10, b: 24};
+
+function drawChart() {
+  const dpr = window.devicePixelRatio || 1, W = canvas.clientWidth, H = canvas.clientHeight;
+  if (canvas.width !== W * dpr || canvas.height !== H * dpr) { canvas.width = W * dpr; canvas.height = H * dpr; }
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.clearRect(0, 0, W, H);
+  const pw = W - PAD.l - PAD.r, ph = H - PAD.t - PAD.b;
+  const now = samples.length ? samples[samples.length - 1].t : Date.now();
+  const x = (t) => PAD.l + (1 - (now - t) / WINDOW_MS) * pw;
+  const y = (v) => PAD.t + (1 - v) * ph;
+  const textSec = css("--text-secondary"), grid = css("--grid"), surface = css("--surface-1");
+  ctx.font = "11px system-ui, sans-serif";
+
+  // grid + y labels
+  ctx.lineWidth = 1; ctx.strokeStyle = grid; ctx.fillStyle = textSec; ctx.textAlign = "right"; ctx.textBaseline = "middle";
+  for (const v of [0, .25, .5, .75, 1]) {
+    const yy = Math.round(y(v)) + .5;
+    ctx.beginPath(); ctx.moveTo(PAD.l, yy); ctx.lineTo(PAD.l + pw, yy); ctx.stroke();
+    ctx.fillText(`${v * 100}%`, PAD.l - 8, yy);
+  }
+  // x labels
+  ctx.textAlign = "center"; ctx.textBaseline = "top";
+  for (const s of [20, 15, 10, 5, 0]) ctx.fillText(s ? `−${s}s` : "now", x(now - s * 1000), PAD.t + ph + 8);
+
+  if (samples.length < 2) {
+    ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.fillText("Waiting for data…", PAD.l + pw / 2, PAD.t + ph / 2);
+    requestAnimationFrame(drawChart); return;
+  }
+
+  const series = [{key: "hand", color: css("--series-1"), label: "Hand"},
+                  {key: "grip", color: css("--series-2"), label: "Gripper"}];
+  ctx.save(); ctx.beginPath(); ctx.rect(PAD.l, PAD.t - 6, pw, ph + 12); ctx.clip();
+  for (const s of series) {
+    ctx.beginPath(); ctx.lineWidth = 2; ctx.lineJoin = "round"; ctx.lineCap = "round"; ctx.strokeStyle = s.color;
+    samples.forEach((p, i) => i ? ctx.lineTo(x(p.t), y(p[s.key])) : ctx.moveTo(x(p.t), y(p[s.key])));
+    ctx.stroke();
+  }
+  ctx.restore();
+
+  // end markers + direct labels (nudged apart if they collide)
+  const last = samples[samples.length - 1];
+  const ends = series.map(s => ({...s, v: last[s.key], ly: y(last[s.key])}));
+  if (Math.abs(ends[0].ly - ends[1].ly) < 14) {
+    const [top, bot] = ends[0].ly <= ends[1].ly ? [ends[0], ends[1]] : [ends[1], ends[0]];
+    const mid = (top.ly + bot.ly) / 2; top.ly = mid - 7; bot.ly = mid + 7;
+  }
+  ctx.textAlign = "left"; ctx.textBaseline = "middle"; ctx.font = "12px system-ui, sans-serif";
+  for (const e of ends) {
+    ctx.beginPath(); ctx.arc(x(last.t), y(e.v), 4, 0, Math.PI * 2);
+    ctx.fillStyle = e.color; ctx.fill(); ctx.lineWidth = 2; ctx.strokeStyle = surface; ctx.stroke();
+    ctx.fillStyle = css("--text-primary");
+    ctx.fillText(`${e.label} ${Math.round(e.v * 100)}%`, PAD.l + pw + 8, e.ly);
+  }
+
+  // hover crosshair + tooltip
+  if (hoverX !== null && hoverX >= PAD.l && hoverX <= PAD.l + pw) {
+    const tAt = now - (1 - (hoverX - PAD.l) / pw) * WINDOW_MS;
+    let best = samples[0];
+    for (const p of samples) if (Math.abs(p.t - tAt) < Math.abs(best.t - tAt)) best = p;
+    const cx = Math.round(x(best.t)) + .5;
+    ctx.strokeStyle = textSec; ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.moveTo(cx, PAD.t); ctx.lineTo(cx, PAD.t + ph); ctx.stroke();
+    for (const s of series) {
+      ctx.beginPath(); ctx.arc(cx, y(best[s.key]), 4, 0, Math.PI * 2);
+      ctx.fillStyle = s.color; ctx.fill(); ctx.lineWidth = 2; ctx.strokeStyle = surface; ctx.stroke();
+    }
+    const ago = ((now - best.t) / 1000).toFixed(1);
+    tip.innerHTML = `<div class="t">${ago === "0.0" ? "now" : ago + " s ago"}</div>` +
+      `<div><i class="key" style="background:var(--series-1)"></i>Hand openness<b>${Math.round(best.hand * 100)}%</b></div>` +
+      `<div><i class="key" style="background:var(--series-2)"></i>Gripper position<b>${Math.round(best.grip * 100)}%</b></div>` +
+      `<div><span class="key"></span>Angle sent<b>${best.sent ?? "—"}${best.sent == null ? "" : "°"}</b></div>`;
+    tip.style.display = "block";
+    const tw = tip.offsetWidth;
+    tip.style.left = (cx + 12 + tw > W ? cx - 12 - tw : cx + 12) + "px";
+    tip.style.top = PAD.t + "px";
+  } else tip.style.display = "none";
+
+  requestAnimationFrame(drawChart);
+}
+canvas.addEventListener("pointermove", e => { hoverX = e.offsetX; });
+canvas.addEventListener("pointerleave", () => { hoverX = null; });
+
+// table view, refreshed once a second while open
+setInterval(() => {
+  if (!$("table-view").open || !samples.length) return;
+  const now = samples[samples.length - 1].t, rows = [];
+  for (let s = 0; s <= 10; s++) {
+    const tAt = now - s * 1000; let best = null;
+    for (const p of samples) if (!best || Math.abs(p.t - tAt) < Math.abs(best.t - tAt)) best = p;
+    if (best && Math.abs(best.t - tAt) < 500)
+      rows.push(`<tr><td>${s ? `−${s} s` : "now"}</td><td>${Math.round(best.hand * 100)}%</td><td>${Math.round(best.grip * 100)}%</td><td>${best.sent ?? "—"}</td></tr>`);
+  }
+  $("table-body").innerHTML = rows.join("");
+}, 1000);
+
+startSession();
+requestAnimationFrame(drawChart);
+</script>
+</body>
+</html>

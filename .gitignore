@@ -1,0 +1,24 @@
+# Python
+venv/
+__pycache__/
+*.pyc
+
+# Arduino build output
+build/
+*.hex
+*.elf
+
+# Editors / OS
+.vscode/
+.idea/
+Thumbs.db
+desktop.ini
+
+# Local control station
+node_modules/
+station/web/dist/
+station/web/test-results/
+station/web/playwright-report/
+data/station/
+.pytest_cache/
+/FastSAM-s.pt
